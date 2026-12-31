@@ -62,10 +62,8 @@ func clipTranslateInput(s string) (clipped string, dropped int) {
 
 func splitTranslateLines(s string) []string { return strings.Split(s, "\n") }
 
-// translateInputLines estimates the input rows for the height formula. The
-// editor scrolls past four rows; wrapping is approximated from the panel width
-// so a long single line cannot grow the window past its maximum.
-func translateInputLines(s string) int {
+// translateInputRawLines estimates unwrapped/wrapped visual rows without clamping.
+func translateInputRawLines(s string) int {
 	const columns = 56
 	lines := 0
 	for _, line := range splitTranslateLines(s) {
@@ -78,6 +76,18 @@ func translateInputLines(s string) int {
 	if lines < 1 {
 		lines = 1
 	}
+	return lines
+}
+
+// translateInputIsLong reports whether the source text benefits from flexible
+// vertical expansion inside taller translation windows.
+func translateInputIsLong(s string) bool {
+	return translateInputRawLines(s) > 4
+}
+
+// translateInputLines estimates the compact input rows for the height formula.
+func translateInputLines(s string) int {
+	lines := translateInputRawLines(s)
 	if lines > 4 {
 		lines = 4
 	}

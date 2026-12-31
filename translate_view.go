@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -94,36 +95,43 @@ func (a *application) translateView(c *ui.Context) {
 	c.OnShortcut(0, ui.KeyEscape, a.closeTranslate)
 	c.OnShortcut(ui.Cmd, ui.KeyW, a.closeTranslate)
 	c.OnShortcut(ui.Cmd|ui.Alt, ui.KeyP, func() { a.setTranslatePinned(!s.pinned) })
+	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyC, a.copyTranslateResult)
+	c.OnShortcut(ui.Cmd, ui.KeyK, a.clearTranslateInput)
+	c.OnShortcut(ui.Cmd, ui.KeyR, func() {
+		if strings.TrimSpace(s.input) != "" {
+			a.submitTranslate()
+		}
+	})
 	c.Root().Background(ui.Hex(t.ColorCard))
 	ui.Column(c.Key("translate-root")).Fill().Children(func() {
 		a.translateToolbar(c, t, locale, s)
 		ui.Box(c).FillWidth().Height(t.StrokeHairline).Background(ui.Hex(t.ColorSeparator))
-		ui.Scroll(c.Key("translate-content")).FillWidth().Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c.Key("translate-panel")).FillWidth().Padding(t.Space12).Gap(t.Space8).Children(func() {
-				a.translateInputArea(c, t, locale, s)
-				if s.denied {
-					a.translateSelectionHint(c, t, locale)
-				}
-				if s.clipped > 0 {
-					ui.Text(c, fmt.Sprintf(text("TranslateTooLong"), maxTranslateInput)).
-						Height(t.FontSizeSmall * t.LineHeightBody).FontSize(t.FontSizeSmall).
-						LineHeight(t.LineHeightBody).TextColor(ui.Hex(t.ColorTextSecondary)).SingleLine()
-				}
-				a.translateDirectionRow(c, t, locale, s)
-				a.translateResultBlock(c, t, locale, s)
-				if strings.TrimSpace(s.dictionary) != "" {
-					ui.Box(c.Key("translate-dictionary-separator")).FillWidth().
-						Height(t.StrokeHairline).Background(ui.Hex(t.ColorSeparator))
-					a.translateDictionaryBlock(c, t, locale, s)
-				}
-			})
+		ui.Column(c.Key("translate-panel")).FillWidth().Grow(1).MinHeight(0).
+			Padding(t.Space12).Gap(t.Space8).Children(func() {
+			a.translateSourceCard(c, t, locale, s)
+			if s.denied {
+				a.translateSelectionHint(c, t, locale)
+			}
+			if s.clipped > 0 {
+				ui.Text(c, fmt.Sprintf(text("TranslateTooLong"), maxTranslateInput)).
+					Height(t.FontSizeSmall * t.LineHeightBody).Shrink(0).
+					FontSize(t.FontSizeSmall).LineHeight(t.LineHeightBody).
+					TextColor(ui.Hex(t.ColorTextSecondary)).SingleLine()
+			}
+			a.translateDirectionBar(c, t, locale, s)
+			a.translateResultCard(c, t, locale, s)
+			if strings.TrimSpace(s.dictionary) != "" {
+				ui.Box(c.Key("translate-dictionary-separator")).FillWidth().
+					Height(t.StrokeHairline).Shrink(0).Background(ui.Hex(t.ColorSeparator))
+				a.translateDictionaryBlock(c, t, locale, s)
+			}
 		})
 	})
 }
 
 func (a *application) translateToolbar(c *ui.Context, t tokenValues, locale string, s *translateState) {
 	ui.Row(c.Key("translate-toolbar")).FillWidth().Height(t.SizeJSONToolbarHeight).Shrink(0).
-		Padding(t.Space8, t.Space12, t.Space8, t.SizeJSONTitleInset).Gap(t.Space8).AlignItems(ui.Center).Children(func() {
+		Padding(t.Space8, t.Space12, t.Space8, t.SizeJSONTitleInset).Gap(t.Space4).AlignItems(ui.Center).Children(func() {
 		ui.Row(c.Key("translate-title-drag")).Grow(1).FillHeight().DragWindow().AlignItems(ui.Center).Children(func() {
 			ui.Text(c, a.text(locale, "Translate")).FontSize(t.FontSizeSmall).TextColor(ui.Hex(t.ColorTextSecondary)).SingleLine()
 		})
@@ -131,45 +139,100 @@ func (a *application) translateToolbar(c *ui.Context, t tokenValues, locale stri
 		if s.pinned {
 			label = a.text(locale, "R07Unpin")
 		}
-		button := ui.ButtonBase(c.Key("translate-pin")).Size(t.SizeIconButton, t.SizeIconButton).
-			Radius(t.RadiusControl).FocusRing(true).Label(label).Tooltip(label).
+		pinBtn := ui.ButtonBase(c.Key("translate-pin")).Size(t.SizeIconButton, t.SizeIconButton).
+			Radius(t.RadiusControl).FocusRing(true).Label(label).Tooltip(label + " (⌥⌘P)").
 			OnClick(func() { a.setTranslatePinned(!s.pinned) })
 		if s.pinned {
-			button.Background(ui.Hex(t.ColorAccentSoft))
-		} else if button.Hovered() {
-			button.Background(ui.Hex(t.ColorControlHover))
+			pinBtn.Background(ui.Hex(t.ColorAccentSoft))
+		} else if pinBtn.Hovered() {
+			pinBtn.Background(ui.Hex(t.ColorControlHover))
 		}
-		button.Children(func() {
+		pinBtn.Children(func() {
 			ui.Row(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 				ui.Icon(c, icon(glyph)).Size(t.SizeIcon, t.SizeIcon).TextColor(ui.Hex(t.ColorTextSecondary))
 			})
 		})
-		a.translateCopyButton(c, t, locale, s)
-		a.translateSpeakButton(c, t, locale, s)
+		settingsLabel := a.text(locale, "TranslateOpenSettings")
+		settingsBtn := ui.ButtonBase(c.Key("translate-toolbar-settings")).Size(t.SizeIconButton, t.SizeIconButton).
+			Radius(t.RadiusControl).FocusRing(true).Label(settingsLabel).Tooltip(settingsLabel).
+			OnClick(a.openTranslateSettings)
+		if settingsBtn.Hovered() {
+			settingsBtn.Background(ui.Hex(t.ColorControlHover))
+		}
+		settingsBtn.Children(func() {
+			ui.Row(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Icon(c, icon("settings-2")).Size(t.SizeIcon, t.SizeIcon).TextColor(ui.Hex(t.ColorTextSecondary))
+			})
+		})
 	})
 }
 
-func (a *application) translateInputArea(c *ui.Context, t tokenValues, locale string, s *translateState) {
+func (a *application) translateSourceCard(c *ui.Context, t tokenValues, locale string, s *translateState) {
 	text := func(key string) string { return a.text(locale, key) }
-	height := t.SizeTranslateInputBase + float32(translateInputLines(s.input)-1)*t.SizeTranslateInputLine
-	ui.Box(c).FillWidth().Height(height).Children(func() {
-		input := ui.TextArea(c.Key("translate-source"), &s.input).Fill().MinHeight(0).Padding(t.Space4, t.Space12).
-			Border(0, ui.Hex(t.ColorTransparent)).Radius(t.RadiusControl).Background(ui.Hex(t.ColorControl)).
-			FontSize(t.FontSizeBody).LineHeight(t.LineHeightBody).
-			Placeholder(text("TranslateInputPlaceholder")).Label(text("TranslateInputPlaceholder")).FocusRing(true)
-		input.OnTextKey(func(k ui.TextKey) bool {
-			if k.Key != ui.KeyEnter || k.Mods != 0 {
-				return false // Shift+Enter breaks the line.
+	isLong := translateInputIsLong(s.input)
+	inputHeight := t.SizeTranslateInputBase + float32(translateInputLines(s.input)-1)*t.SizeTranslateInputLine
+	hasInput := strings.TrimSpace(s.input) != ""
+	runeCount := utf8.RuneCountInString(s.input)
+
+	card := ui.Column(c.Key("translate-source-card")).FillWidth().
+		Radius(t.RadiusCard).Background(ui.Hex(t.ColorControl)).
+		Padding(t.Space4, t.Space4, t.Space4, t.Space4)
+	if isLong {
+		card = card.Grow(2).MinHeight(inputHeight + t.SizeIconButton + t.Space8)
+	} else {
+		card = card.Shrink(0)
+	}
+	card.Children(func() {
+		box := ui.Box(c).FillWidth()
+		if isLong {
+			box = box.Grow(1).MinHeight(0)
+		} else {
+			box = box.Height(inputHeight).Shrink(0)
+		}
+		box.Children(func() {
+			input := ui.TextArea(c.Key("translate-source"), &s.input).Fill().MinHeight(0).Padding(t.Space4, t.Space8).
+				Border(0, ui.Hex(t.ColorTransparent)).Radius(t.RadiusControl).Background(ui.Hex(t.ColorTransparent)).
+				FontSize(t.FontSizeBody).LineHeight(t.LineHeightBody).
+				Placeholder(text("TranslateInputPlaceholder")).Label(text("TranslateInputPlaceholder")).FocusRing(true)
+			input.OnTextKey(func(k ui.TextKey) bool {
+				if k.Key != ui.KeyEnter || k.Mods != 0 {
+					return false // Shift+Enter breaks the line.
+				}
+				s.input = k.Text()
+				a.submitTranslate()
+				k.SetText(s.input)
+				return true
+			})
+			input.OnChange(a.syncTranslateInput)
+			if s.focus {
+				s.focus = false
+				input.Focus()
 			}
-			s.input = k.Text()
-			a.submitTranslate()
-			k.SetText(s.input)
-			return true
 		})
-		input.OnChange(a.syncTranslateInput)
-		if s.focus {
-			s.focus = false
-			input.Focus()
+		if hasInput || s.speaking {
+			ui.Row(c.Key("translate-source-actions")).FillWidth().Height(t.SizeIconButton).Shrink(0).
+				Padding(0, t.Space4, 0, t.Space8).Gap(t.Space4).AlignItems(ui.Center).Children(func() {
+				if runeCount >= 200 {
+					ui.Text(c, fmt.Sprintf("%d", runeCount)).FontSize(t.FontSizeSmall).
+						TextColor(ui.Hex(t.ColorTextDisabled)).SingleLine()
+				}
+				ui.Row(c).Grow(1).FillHeight()
+				a.translateSpeakButton(c, t, locale, s)
+				if hasInput {
+					clearLabel := text("TranslateClear")
+					clearBtn := ui.ButtonBase(c.Key("translate-clear")).Size(t.SizeIconButton, t.SizeIconButton).
+						Shrink(0).Radius(t.RadiusControl).FocusRing(true).Label(clearLabel).Tooltip(clearLabel + " (⌘K)").
+						OnClick(a.clearTranslateInput)
+					if clearBtn.Hovered() {
+						clearBtn.Background(ui.Hex(t.ColorControlHover))
+					}
+					clearBtn.Children(func() {
+						ui.Row(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+							ui.Icon(c, icon("x")).Size(t.SizeIconSmall, t.SizeIconSmall).TextColor(ui.Hex(t.ColorTextSecondary))
+						})
+					})
+				}
+			})
 		}
 	})
 }
@@ -180,7 +243,7 @@ func (a *application) translateInputArea(c *ui.Context, t tokenValues, locale st
 func (a *application) translateSelectionHint(c *ui.Context, t tokenValues, locale string) {
 	text := func(key string) string { return a.text(locale, key) }
 	label := text("TranslateSelectionDenied")
-	ui.Row(c.Key("translate-selection-hint")).FillWidth().Height(t.SizeSegmentHeight).
+	ui.Row(c.Key("translate-selection-hint")).FillWidth().Height(t.SizeSegmentHeight).Shrink(0).
 		Gap(t.Space8).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, label).Grow(1).MinWidth(0).FontSize(t.FontSizeSmall).
 			LineHeight(t.LineHeightBody).TextColor(ui.Hex(t.ColorTextSecondary)).
@@ -190,25 +253,93 @@ func (a *application) translateSelectionHint(c *ui.Context, t tokenValues, local
 	})
 }
 
-func (a *application) translateDirectionRow(c *ui.Context, t tokenValues, locale string, s *translateState) {
+func (a *application) translateDirectionBar(c *ui.Context, t tokenValues, locale string, s *translateState) {
 	text := func(key string) string { return a.text(locale, key) }
 	_, target := a.translateDirection(s)
 	label := text("TranslateToEnglish")
 	if target == "zh-Hans" {
 		label = text("TranslateToChinese")
 	}
-	ui.ButtonBase(c.Key("translate-direction")).FillWidth().Height(t.SizeTranslateDirectionHeight).
-		Justify(ui.Start).AlignItems(ui.Center).
-		FocusRing(true).Label(text("TranslateSwapDirection")).Tooltip(text("TranslateSwapDirection")).
-		OnClick(a.swapTranslateDirection).Children(func() {
-		ui.Text(c, label).FontSize(t.FontSizeSmall).LineHeight(t.LineHeightBody).
-			TextColor(ui.Hex(t.ColorTextSecondary)).SingleLine()
+	hasInput := strings.TrimSpace(s.input) != ""
+	ui.Row(c.Key("translate-direction-bar")).FillWidth().Height(t.SizeIconButton).Shrink(0).
+		Gap(t.Space8).AlignItems(ui.Center).Children(func() {
+		swapBtn := ui.ButtonBase(c.Key("translate-direction")).Height(t.SizeIconButton).
+			PaddingX(t.Space8).Radius(t.RadiusControl).
+			Justify(ui.Start).AlignItems(ui.Center).
+			FocusRing(true).Label(text("TranslateSwapDirection")).Tooltip(text("TranslateSwapDirection")).
+			OnClick(a.swapTranslateDirection)
+		if swapBtn.Hovered() {
+			swapBtn.Background(ui.Hex(t.ColorControlHover))
+		}
+		swapBtn.Children(func() {
+			ui.Row(c).Gap(t.Space4).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, icon("languages")).Size(t.SizeIconSmall, t.SizeIconSmall).
+					TextColor(ui.Hex(t.ColorTextSecondary))
+				ui.Text(c, label).FontSize(t.FontSizeSmall).LineHeight(t.LineHeightBody).
+					TextColor(ui.Hex(t.ColorTextSecondary)).SingleLine()
+			})
+		})
+		ui.Row(c).Grow(1).FillHeight()
+		if hasInput {
+			retryLabel := text("TranslateRetranslate")
+			reBtn := ui.ButtonBase(c.Key("translate-retranslate")).Size(t.SizeIconButton, t.SizeIconButton).
+				Shrink(0).Radius(t.RadiusControl).FocusRing(true).Label(retryLabel).Tooltip(retryLabel + " (⌘R)")
+			if s.phase != translateLoading {
+				reBtn = reBtn.OnClick(a.submitTranslate)
+				if reBtn.Hovered() {
+					reBtn.Background(ui.Hex(t.ColorControlHover))
+				}
+			} else {
+				reBtn = reBtn.Disabled(true).Opacity(t.OpacityDisabled)
+			}
+			reBtn.Children(func() {
+				ui.Row(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+					ui.Icon(c, icon("refresh-cw")).Size(t.SizeIconSmall, t.SizeIconSmall).
+						TextColor(ui.Hex(t.ColorTextSecondary))
+				})
+			})
+		}
 	})
 }
 
-func (a *application) translateResultBlock(c *ui.Context, t tokenValues, locale string, s *translateState) {
-	ui.Row(c).FillWidth().Height(a.translateResultHeightForState(t, s)).AlignItems(ui.Start).Children(func() {
-		ui.Scroll(c).Grow(1).FillHeight().MinWidth(0).AlignItems(ui.Start).Justify(ui.Start).Children(func() {
+func (a *application) translateResultCard(c *ui.Context, t tokenValues, locale string, s *translateState) {
+	text := func(key string) string { return a.text(locale, key) }
+	hasOutput := (s.phase == translateStreaming || s.phase == translateDone) && strings.TrimSpace(s.output) != ""
+	ui.Column(c.Key("translate-result-card")).FillWidth().Grow(3).MinHeight(64).
+		Radius(t.RadiusCard).Border(t.StrokeHairline, ui.Hex(t.ColorSeparator)).
+		Background(ui.Hex(t.ColorCard)).Padding(t.Space8, t.Space12, t.Space8, t.Space12).Gap(t.Space4).Children(func() {
+		if hasOutput || s.phase == translateLoading {
+			ui.Row(c.Key("translate-result-header")).FillWidth().Height(t.SizeIconButton).Shrink(0).
+				Gap(t.Space4).AlignItems(ui.Center).Children(func() {
+				if s.phase == translateLoading {
+					ui.Spinner(c).Size(t.SizeIconSmall, t.SizeIconSmall).Label(text("TranslateBusy"))
+					ui.Text(c, text("TranslateBusy")).FontSize(t.FontSizeSmall).
+						TextColor(ui.Hex(t.ColorTextSecondary)).SingleLine()
+				} else {
+					ui.Text(c, text("TranslateResult")).FontSize(t.FontSizeSmall).
+						TextColor(ui.Hex(t.ColorTextDisabled)).SingleLine()
+				}
+				ui.Row(c).Grow(1).FillHeight()
+				if hasOutput {
+					useLabel := text("TranslateUseResult")
+					useBtn := ui.ButtonBase(c.Key("translate-use-result")).Size(t.SizeIconButton, t.SizeIconButton).
+						Shrink(0).Radius(t.RadiusControl).FocusRing(true).Label(useLabel).Tooltip(useLabel).
+						OnClick(a.useTranslateResultAsSource)
+					if useBtn.Hovered() {
+						useBtn.Background(ui.Hex(t.ColorControlHover))
+					}
+					useBtn.Children(func() {
+						ui.Row(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+							ui.Icon(c, icon("file-input")).Size(t.SizeIconSmall, t.SizeIconSmall).
+								TextColor(ui.Hex(t.ColorTextSecondary))
+						})
+					})
+				}
+				a.translateCopyButton(c, t, locale, s)
+			})
+		}
+		ui.Scroll(c.Key("translate-result-scroll")).FillWidth().Grow(1).MinHeight(0).
+			AlignItems(ui.Start).Justify(ui.Start).Children(func() {
 			ui.Column(c).FillWidth().AlignItems(ui.Start).Justify(ui.Start).Children(func() {
 				a.translateResultContent(c, t, locale, s)
 			})
@@ -233,7 +364,7 @@ func (a *application) translateDictionaryBlock(c *ui.Context, t tokenValues, loc
 	if !s.dictionaryExpanded {
 		glyph, tooltip = "chevron-right", text("TranslateDictionaryExpand")
 	}
-	ui.Column(c.Key("translate-dictionary")).FillWidth().
+	ui.Column(c.Key("translate-dictionary")).FillWidth().Shrink(0).
 		Height(dictionaryBlockHeight(t, s.dictionaryExpanded)).Children(func() {
 		header := ui.ButtonBase(c.Key("translate-dictionary-toggle")).FillWidth().
 			Height(dictionaryHeaderHeight(t)).Justify(ui.Start).AlignItems(ui.Center).
@@ -269,11 +400,7 @@ func (a *application) translateResultContent(c *ui.Context, t tokenValues, local
 		ui.Text(c, text("TranslateEmpty")).FontSize(t.FontSizeSmall).
 			TextColor(ui.Hex(t.ColorTextDisabled)).SingleLine()
 	case translateLoading:
-		ui.Row(c).FillWidth().Gap(t.Space8).AlignItems(ui.Center).Children(func() {
-			ui.Spinner(c).Size(t.SizeIcon, t.SizeIcon).Label(text("TranslateBusy"))
-			ui.Text(c, text("TranslateBusy")).FontSize(t.FontSizeSmall).
-				TextColor(ui.Hex(t.ColorTextSecondary)).SingleLine()
-		})
+		// Busy spinner and label are shown in the result card header.
 	case translateStreaming, translateDone:
 		ui.Row(c).FillWidth().Gap(t.Space4).AlignItems(ui.Start).Children(func() {
 			ui.Text(c, s.output).Grow(1).MinWidth(0).FontSize(t.FontSizeBody).
@@ -336,7 +463,7 @@ func (a *application) translateCopyButton(c *ui.Context, t tokenValues, locale s
 	}
 	button.Children(func() {
 		ui.Row(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			ui.Icon(c, icon(glyph)).Size(t.SizeIcon, t.SizeIcon).TextColor(ui.Hex(t.ColorTextSecondary))
+			ui.Icon(c, icon(glyph)).Size(t.SizeIconSmall, t.SizeIconSmall).TextColor(ui.Hex(t.ColorTextSecondary))
 		})
 	})
 }
@@ -366,7 +493,7 @@ func (a *application) translateSpeakButton(c *ui.Context, t tokenValues, locale 
 	}
 	button.Children(func() {
 		ui.Row(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			ui.Icon(c, icon(glyph)).Size(t.SizeIcon, t.SizeIcon).
+			ui.Icon(c, icon(glyph)).Size(t.SizeIconSmall, t.SizeIconSmall).
 				TextColor(ui.Hex(t.ColorTextSecondary))
 		})
 	})

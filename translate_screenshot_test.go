@@ -76,13 +76,26 @@ func TestTranslateToolScreenshots(t *testing.T) {
 			if dark {
 				mode = "dark"
 			}
-			for _, state := range []string{"empty", "sentence", "word", "failed", "pinned"} {
+			for _, state := range []string{"empty", "sentence", "long", "word", "failed", "pinned"} {
 				a := translateTestApp(t)
 				s := a.ensureTranslateState()
 				s.input, s.output, s.phase = "Good tools make everyday work simpler.", "好工具让日常工作更简单。", translateDone
+				width, height := 480, 360
 				switch state {
 				case "empty":
 					s.input, s.output, s.phase = "", "", translateEmpty
+				case "long":
+					width, height = 480, 620
+					s.input = strings.Join([]string{
+						"Good desktop tools stay out of the way until you need them, and when you open them for a long passage they should make full use of the space you give them.",
+						"Instead of trapping long source paragraphs inside a tiny four-line input box or capping the translated output at a fixed pixel height while leaving empty whitespace below, both panels should breathe naturally inside the window.",
+						"Actions like reading the source aloud, clearing the input, retranslating, copying the translation, or feeding the translation back into the source field belong right next to the text they act on.",
+					}, "\n\n")
+					s.output = strings.Join([]string{
+						"优秀的桌面工具平时安静隐身，当你需要翻译大段文字并拉高窗口时，它应当充分利用每一寸可用空间。",
+						"它不该把长篇原文困在狭小的四行输入框里，也不该把译文截断在固定高度的小框中、任由窗口下半部分大片留白，而应让原文与译文卡片在窗口内自然舒展。",
+						"朗读原文、清空输入、重新翻译、复制译文或将译文填回原文核对，这些高频动作都应就近放在对应内容旁，顺手直观。",
+					}, "\n\n")
 				case "word":
 					s.input, s.output, s.dictionary = "serendipity", "机缘巧合；意外发现美好事物的运气", dictionaryScreenshotDefinition
 				case "failed":
@@ -90,7 +103,7 @@ func TestTranslateToolScreenshots(t *testing.T) {
 				case "pinned":
 					s.pinned = true
 				}
-				tester := ui.NewTester(a.translateView, 480, 360)
+				tester := ui.NewTester(a.translateView, width, height)
 				tester.SetScale(2)
 				tester.SetLocale(locale)
 				tester.SetDark(dark)
