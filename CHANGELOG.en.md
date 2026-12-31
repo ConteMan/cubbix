@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.2 — 2026-12-31
+
+- Redesigned the Translate window into a full-height flexible card layout without nested outer scrolling: short inputs stay compact, long passages expand proportionally inside taller windows, and the translation card always fills the remaining window height.
+- Placed frequent actions next to the text they operate on: the title bar keeps Pin (⌥⌘P) and Translate Settings; the source card holds Speak, Clear (⌘K), and a quiet long-text character count; the direction bar adds Retranslate (⌘R); and the translation card provides Copy (⌘⇧C) and Use as Source for quick back-translation checks.
+
 ## 0.9.1 — 2026-11-16
 
 - Fixed a possible app crash when Translate spoke automatically or manually; when the system speech API is unavailable, it now uses a fallback speech method.
