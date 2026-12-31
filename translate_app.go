@@ -439,6 +439,41 @@ func (a *application) copyTranslateResult() {
 	a.refreshTranslate()
 }
 
+func (a *application) clearTranslateInput() {
+	s := a.translate
+	if s == nil {
+		return
+	}
+	a.cancelTranslate()
+	a.stopTranslateSpeech()
+	s.input = ""
+	s.directionInput = ""
+	s.output = ""
+	s.dictionary = ""
+	s.dictionaryExpanded = true
+	s.errorKey = ""
+	s.clipped = 0
+	s.directionSwapped = false
+	s.copiedUntil = time.Time{}
+	s.phase = translateEmpty
+	s.denied = false
+	s.focus = true
+	a.refreshTranslate()
+}
+
+func (a *application) useTranslateResultAsSource() {
+	s := a.translate
+	if s == nil || strings.TrimSpace(s.output) == "" {
+		return
+	}
+	next := s.output
+	s.input = next
+	s.directionInput = next
+	s.directionSwapped = false
+	s.focus = true
+	a.submitTranslate()
+}
+
 // toggleDictionary folds or unfolds the definition below the translation.
 // The model's failure text and retry button stay above it either way.
 func (a *application) toggleDictionary() {

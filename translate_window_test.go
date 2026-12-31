@@ -260,3 +260,34 @@ func TestTranslateWindowInputGeometry(t *testing.T) {
 		}
 	}
 }
+
+func TestTranslateLongTextFillsTallWindowAndActionsWork(t *testing.T) {
+	a := translateTestApp(t)
+	s := a.ensureTranslateState()
+	s.input = "Line 1 of a long paragraph.\nLine 2 of a long paragraph.\nLine 3 of a long paragraph.\nLine 4 of a long paragraph.\nLine 5 of a long paragraph.\nLine 6 of a long paragraph."
+	s.directionInput = s.input
+	s.output = "一段很长的译文第一行。\n一段很长的译文第二行。\n一段很长的译文第三行。"
+	s.phase = translateDone
+
+	tester := ui.NewTester(a.translateView, 480, 640)
+	tester.SetLocale("zh-CN")
+	tester.Frame()
+
+	input, ok := tester.Find(a.text("zh-CN", "TranslateInputPlaceholder"))
+	if !ok || input.H <= 100 {
+		t.Fatalf("expected long source input to expand inside tall window, got H=%v", input.H)
+	}
+	copyBtn, ok := tester.Find(a.text("zh-CN", "TranslateCopy"))
+	if !ok {
+		t.Fatal("copy button missing inside result card")
+	}
+	if copyBtn.Y < input.Y+input.H {
+		t.Fatalf("result header overlaps source card: copy=%+v input=%+v", copyBtn, input)
+	}
+	if err := tester.Click(a.text("zh-CN", "TranslateClear")); err != nil {
+		t.Fatalf("clear button failed: %v", err)
+	}
+	if s.input != "" || s.output != "" || s.phase != translateEmpty {
+		t.Fatalf("clear did not reset state: input=%q output=%q phase=%v", s.input, s.output, s.phase)
+	}
+}
